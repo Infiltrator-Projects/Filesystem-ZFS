@@ -1,5 +1,13 @@
 # ZFS Common V2 migration status — source and release qualification
 
+## Current source boundary
+
+CORE.PROBE and hosted VOLUME.FORMAT are declared. No mounted dataset namespace, file read, mutation or relocation is advertised. [Published v1.0.15](https://github.com/Infiltrator-Projects/Filesystem-ZFS/releases/tag/v1.0.15) has portable DEB and native RUN assets; neither publication nor pool recognition implies bootability.
+
+## Historical migration record
+
+The version 1.0.11 and BOOT statements below describe the earlier qualification checkpoint.
+
 The independent `/System/Filesystems/ZFS.so` production module exports
 **only** `infiltrator_filesystem_api_v2` through the version script in
 `module/v2-only.map`. Its compiled source is limited to
