@@ -17,16 +17,16 @@ jobs:
     runs-on: [self-hosted, Linux, X64, linux-native]
     timeout-minutes: 45
     steps:
-      - name: Prepare isolated Ubuntu build environment
+      - name: Verify native temporary directory
         shell: bash
-        run: |
-          set -euo pipefail
-          export DEBIAN_FRONTEND=noninteractive
-          apt-get update
-          apt-get install -y ca-certificates sudo git curl jq gh unzip zip xz-utils build-essential
+        run: test -d /Temporary && test ! -L /Temporary && test -w /Temporary
       - uses: actions/checkout@v4
       - name: Install source build prerequisites
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential binutils cmake git jq pkg-config libssl-dev libsqlite3-dev dpkg-dev zfsutils-linux
+        run: |
+          for p in build-essential binutils cmake git jq pkg-config libssl-dev libsqlite3-dev dpkg-dev zfsutils-linux; do
+            status=$(dpkg-query -W -f='${Status}' "$p" 2>/dev/null || true)
+            [[ "$status" == 'install ok installed' ]] || { echo "::error::Missing native prerequisite $p"; exit 1; }
+          done
       - name: Build and test Common V2 package
         run: |
           set -euo pipefail
@@ -74,11 +74,6 @@ jobs:
           name: ZFS-Common-V2-pool-probe
           path: dist/*
           if-no-files-found: error
-    container:
-      image: ubuntu:24.04
-    defaults:
-      run:
-        shell: bash
   publish:
     needs: qualify
     if: github.ref == 'refs/heads/main'
