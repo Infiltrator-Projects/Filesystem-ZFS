@@ -72,7 +72,7 @@ static const IfsFsModuleApiV2 zfs_api_v2 = {
 #ifdef IFS_ZFS_FIRMWARE
     .runtime_profiles = IFS_FS_PROFILE_FREESTANDING | IFS_FS_PROFILE_FIRMWARE,
 #else
-    .runtime_profiles = IFS_FS_PROFILE_HOSTED,
+    .runtime_profiles = (IFS_FS_PROFILE_HOSTED | IFS_FS_PROFILE_FREESTANDING | IFS_FS_PROFILE_FIRMWARE),
 #endif
     .group_mask = IFS_FS_GROUP_BIT(IFS_FS_GROUP_CORE)
 #ifndef IFS_ZFS_FIRMWARE

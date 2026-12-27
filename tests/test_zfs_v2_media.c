@@ -55,9 +55,7 @@ int main(int argc, char **argv)
     const IfsFsModuleApiV2 *api = entry();
     if (!ifs_fs_api_v2_valid(api, "zfs")) return 1;
     const IfsFsCoreOpsV2 *core = (const void *)ifs_fs_group_v2(api, IFS_FS_GROUP_CORE);
-    const char *suffix = strrchr(argv[1], '.');
-    uint64_t profile = suffix && !strcmp(suffix, ".elf") ?
-        IFS_FS_PROFILE_FIRMWARE | IFS_FS_PROFILE_FREESTANDING : IFS_FS_PROFILE_HOSTED;
+    uint64_t profile = (IFS_FS_PROFILE_HOSTED | IFS_FS_PROFILE_FREESTANDING | IFS_FS_PROFILE_FIRMWARE);
     if (api->runtime_profiles != profile || !core || !core->probe ||
         core->header.capabilities != IFS_FS_CORE_PROBE || core->mount || core->read) return 1;
     Device device = {.fd = open(argv[2], O_RDONLY)};

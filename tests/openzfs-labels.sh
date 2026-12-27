@@ -52,7 +52,7 @@ sha256sum clean.img redundant.img bad-config.img bad-ring.img relocated.img > be
 profiles=()
 for module in "${modules[@]}"; do
     firmware="$work/reader-${#profiles[@]}.elf"
-    objcopy --dump-section ".infiltrator_boot=$firmware" "$module" "$work/carrier-copy.so"
+    cp -- "$module" "$firmware"
     test -s "$firmware"
     test -z "$(nm -Du "$firmware")"
     if readelf -dW "$firmware" | grep '(NEEDED)' >/dev/null; then exit 1; fi
