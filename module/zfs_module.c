@@ -27,6 +27,27 @@ static const IfsFsCoreOpsV2 zfs_core_v2 = {
     .probe = zfs_v2_probe
 };
 #ifndef IFS_ZFS_FIRMWARE
+/* Describe the canonical hosted format. Formatting still checks
+ * the actual host layout, sector size, alignment and write lease. */
+static int default_format_profile(IfsFsFormatProfileV2 *p)
+{
+    if(!p || p->structure_bytes<sizeof(*p))return IFS_FS_INVALID;
+    *p=(IfsFsFormatProfileV2){
+        .structure_bytes=sizeof(*p),.flags=IFS_FS_FORMAT_ACCEPTS_LABEL,
+        .format_variant=1u,.probe_variant=1u,
+        .exact_block_bytes=4096u,.layout=IFS_FS_LAYOUT_NO_NAMESPACE,
+        .minimum_bytes=UINT64_C(131072)*1024u,
+        .recommended_bytes=UINT64_C(256)*1024u*1024u,
+        .maximum_bytes=UINT64_C(4096)*1024u*1024u
+    };
+    return IFS_FS_OK;
+}
+static const IfsFsFormatProfileOpsV2 format_profile_group={
+    .header={IFS_FS_GROUP_ABI_V2,sizeof(IfsFsFormatProfileOpsV2),
+             IFS_FS_GROUP_FORMAT_PROFILE,0u,IFS_FS_FORMAT_PROFILE_DEFAULT},
+    .get_default=default_format_profile
+};
+
 static const IfsFsVolumeOpsV2 zfs_volume_v2 = {
     .header={IFS_FS_GROUP_ABI_V2,sizeof(IfsFsVolumeOpsV2),
              IFS_FS_GROUP_VOLUME,0u,IFS_FS_VOLUME_FORMAT},
@@ -39,6 +60,7 @@ static const IfsFsGroupHeaderV2 *zfs_query_v2(
     if(minimum>IFS_FS_GROUP_ABI_V2 || maximum<IFS_FS_GROUP_ABI_V2)return NULL;
     if(id==IFS_FS_GROUP_CORE)return &zfs_core_v2.header;
 #ifndef IFS_ZFS_FIRMWARE
+    if (id == IFS_FS_GROUP_FORMAT_PROFILE) return &format_profile_group.header;
     if(id==IFS_FS_GROUP_VOLUME)return &zfs_volume_v2.header;
 #endif
     return NULL;
@@ -55,6 +77,7 @@ static const IfsFsModuleApiV2 zfs_api_v2 = {
     .group_mask = IFS_FS_GROUP_BIT(IFS_FS_GROUP_CORE)
 #ifndef IFS_ZFS_FIRMWARE
         | IFS_FS_GROUP_BIT(IFS_FS_GROUP_VOLUME)
+        | IFS_FS_GROUP_BIT(IFS_FS_GROUP_FORMAT_PROFILE)
 #endif
     ,
     .query_group = zfs_query_v2

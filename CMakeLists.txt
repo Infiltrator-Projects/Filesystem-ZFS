@@ -11,7 +11,7 @@ set(INFILTRATR_COMMON_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(INFILTRATR_COMMON_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(infiltratr_common
   GIT_REPOSITORY https://github.com/Infiltrator-Projects/Libraries.git
-  GIT_TAG d23a52693fd3212368d327e1c1302e07ae9510ec)
+  GIT_TAG d46f5104c3fb6db685cd779d65eaccab7e17ea9b)
 FetchContent_MakeAvailable(infiltratr_common)
 # Common is a link-time dependency, never part of the ZFS installation payload.
 set_property(DIRECTORY "${infiltratr_common_SOURCE_DIR}" PROPERTY EXCLUDE_FROM_ALL TRUE)
