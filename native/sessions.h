@@ -12,7 +12,7 @@ static int conflict(int writer)
 }
 static void destroy(Volume *v)
 {
-    release(v,v->state);release(v,v->plan);release(v,v->cache);
+    discard(v,v->state);release(v,v->plan);release(v,v->cache);
     v->h->release(v->h->context,v);
 }
 static int info_impl(Volume *v,IfsFsVolumeInfoV2 *out)

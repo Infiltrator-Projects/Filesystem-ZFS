@@ -3,7 +3,7 @@
  * records. The legacy dnode carries its znode in the 264-byte bonus.
  * Field references: OpenZFS 2.2.6 zfs_sa.h, dnode.h, spa.h, space_map.h.
  */
-enum { B=65536,FILES=20,NAME_LIMIT=49,RUNS=64,MAX_DATA=1024,
+enum { B=65536,FILES=MOS_TABLE/512-4,NAME_LIMIT=49,
        FIRST=(START+2*PLAN)/B, INDIRECT=16384, FAN=128 };
 typedef struct {unsigned at,n;} Run;
 typedef struct {uint64_t txg,sum[4];} Tag;
@@ -11,14 +11,20 @@ typedef struct {
     char name[NAME_LIMIT+1];
     unsigned len,size,count;
     uint64_t stamp,generation;
-    Run run[RUNS];Tag tag[MAX_DATA];
+    Run *run;
+    Tag *tag;
+    unsigned capacity;
 } File;
 typedef struct {
     uint64_t pool,leaf,asize,created,fsid,guid,txg;
     char name[64];unsigned end,free;
     File file[FILES];
 } State;
-static unsigned blocks(unsigned bytes){return (bytes+B-1)/B;}
+static unsigned blocks(unsigned bytes){return bytes?1+(bytes-1)/B:0;}
+static unsigned level_for(unsigned count)
+{return count<=1?0:count<=FAN?1:count<=FAN*FAN?2:3;}
+static unsigned child_span(unsigned level)
+{return level==3?FAN*FAN:level==2?FAN:1;}
 static unsigned shift_for(uint64_t asize)
 {
     unsigned shift=24;

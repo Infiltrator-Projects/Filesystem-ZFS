@@ -15,24 +15,30 @@ static int indirect(Txn *p,const uint8_t *page,unsigned level,unsigned fill,uint
     int rc=put_block(p,page,INDIRECT,19,2,out);if(rc)return rc;
     out[55]|=(uint8_t)level;le64(out+88,fill);return 0;
 }
+/* Emit children before parents so old single and double indirect
+ * trees retain their original layout. */
+static int emit_pointer(Txn *p,const File *f,unsigned level,unsigned first,
+                        unsigned n,uint8_t *out)
+{
+    if(!level)return n==1?build_bp(f,first,out):IFS_FS_CORRUPT;
+    unsigned span=child_span(level);
+    if(n>span*FAN)return IFS_FS_NO_SPACE;
+    uint8_t page[INDIRECT]={0};
+    for(unsigned j=0;j<n;j+=span){
+        unsigned take=n-j<span?n-j:span;
+        int rc=emit_pointer(p,f,level-1,first+j,take,page+(j/span)*128);
+        if(rc)return rc;
+    }
+    return indirect(p,page,level,n,out);
+}
 static int file_node(Txn *p,const File *f,uint8_t *dn,const uint8_t *acl)
 {
     uint8_t bp[128]={0};unsigned count=blocks(f->size),base=p->used;
-    unsigned levels=count<=1?1:count<=FAN?2:3;
-    if(count>MAX_DATA||f->count>RUNS||!legal(f->name,f->len))return IFS_FS_CORRUPT;
-    int rc=0;
-    if(count==1)rc=build_bp(f,0,bp);
-    if(count>1){
-        uint8_t root[INDIRECT]={0},page[INDIRECT];
-        for(unsigned start=0;!rc&&start<count;start+=FAN){
-            unsigned n=count-start>FAN?FAN:count-start;
-            memset(page,0,sizeof(page));
-            for(unsigned j=0;j<n&&!rc;j++)rc=build_bp(f,start+j,page+j*128);
-            if(!rc)rc=indirect(p,page,1,n,levels==2?bp:root+(start/FAN)*128);
-        }
-        if(!rc&&levels==3)rc=indirect(p,root,2,count,bp);
+    unsigned levels=1+level_for(count);
+    if(count>f->capacity||f->count>count||!legal(f->name,f->len))return IFS_FS_CORRUPT;
+    if(count){
+        int rc=emit_pointer(p,f,levels-1,0,count,bp);if(rc)return rc;
     }
-    if(rc)return rc;
     dnode(dn,19,17,264,B,count?bp:NULL);
     dn[2]=(uint8_t)levels;le64(dn+16,count?count-1:0);
     le64(dn+24,(uint64_t)count*B+(p->used-base));

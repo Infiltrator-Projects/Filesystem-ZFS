@@ -25,7 +25,7 @@ Physical labels, XDR configuration records, uberblocks and checksummed metadata 
 
 The standalone module exposes full CORE, volume format, query, sync, metadata check, partial-publication repair, allocation reporting and relocation. Only the verified legacy SPA and ZPL v1 single-leaf, little-endian profile accepts file operations. The native probe also recognises a wider set of labels. There is no runtime OpenZFS or kernel dependency.
 
-The writer supports label-aligned images of 128 MiB through 4 GiB, 4 KiB vdev blocks, 64 KiB data records, a root micro-ZAP with up to 20 ordinary files of 49 printable ASCII bytes per name, 64 MiB per file and 64 physical runs per file. Metadata and space-map capacity, complete metaslabs and available contiguous space constrain writes. Individual file changes use a direct block pointer or one or two levels of indirect blocks. Checksummed data are validated as they are read. Check sync and unmount return codes because consecutive aligned appends may be buffered up to 2 MiB.
+The writer supports label-aligned images of 128 MiB through 4 GiB, 4 KiB vdev blocks, 64 KiB data records, a root micro-ZAP with 28 ordinary file dnodes and up to 49 printable ASCII bytes per name. Memory for record checksums and physical extents grows with file contents. Metadata and space-map capacity, complete metaslabs and available contiguous space constrain writes. Individual file changes use a direct block pointer or up to three levels of indirect blocks. Checksummed data are validated as they are read. Check sync and unmount return codes because consecutive aligned appends may be buffered up to 2 MiB.
 
 ## 4. Integrity, mutation, allocation and recovery
 

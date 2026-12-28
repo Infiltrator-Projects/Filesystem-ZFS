@@ -31,7 +31,7 @@ static int plan_impl(Volume *v,const char *path,uint32_t policy,void **out)
     rc=drain(v);if(rc)return rc;
     if(token==UINTPTR_MAX)return IFS_FS_BUSY;
     State *s=clone_state(v);if(!s)return IFS_FS_NO_MEMORY;
-    Plan *q=reserve(v,sizeof(*q));if(!q){release(v,s);return IFS_FS_NO_MEMORY;}
+    Plan *q=reserve(v,sizeof(*q));if(!q){discard(v,s);return IFS_FS_NO_MEMORY;}
     memset(q,0,sizeof(*q));
     unsigned len=0;
     int only=path[1]?lookup(s,path,&len):-1;
@@ -49,7 +49,7 @@ static int plan_impl(Volume *v,const char *path,uint32_t policy,void **out)
         q->move[q->n++]=(Move){i,b,n,gap,f->size,move};
         if(move){f->count=1;f->run[0]=(Run){b,n};}
     }
-    release(v,s);
+    discard(v,s);
     if(rc)release(v,q);
     else{v->plan=q;q->id=++token;*out=(void *)q->id;}
     return rc;

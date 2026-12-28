@@ -58,7 +58,7 @@ int main(int argc,char **argv)
     const IfsFsCoreOpsV2 *core=(const void*)ifs_fs_group_v2(api,IFS_FS_GROUP_CORE);
     const IfsFsVolumeOpsV2 *vol=(const void*)ifs_fs_group_v2(api,IFS_FS_GROUP_VOLUME);
     if(!core || !vol || !vol->format)return 2;
-    Media m={.sector=(uint32_t)strtoul(argv[3],NULL,10),.bytes=128ull*1024u*1024u};
+    Media m={.sector=(uint32_t)strtoul(argv[3],NULL,10),.bytes=2048ull*1024u*1024u};
     uint32_t variant=1;
     m.fd=open(argv[2],O_CREAT|O_EXCL|O_NOFOLLOW|O_RDWR,0600);
     if(m.fd<0)return 2;
@@ -159,6 +159,33 @@ int main(int argc,char **argv)
     CHECK(!core->mount(&ro,&mount,&info));
     CHECK(core->read(mount,"/tail",0,got,1)==IFS_FS_NOT_FOUND);
     CHECK(!core->unmount(mount));
+    CHECK(!core->mount(&h,&mount,&info));
+    for(unsigned i=0;i<25;i++){
+        char p[]="/entryA";p[6]=(char)('A'+i);
+        CHECK(!core->create(mount,p,IFS_FS_ENTRY_FILE));
+        CHECK(!core->write(mount,p,0,p,7));
+    }
+    CHECK(!core->create(mount,"/wide",IFS_FS_ENTRY_FILE));
+    const uint64_t edge=1ull<<30;
+    CHECK(!core->write(mount,"/wide",edge-2,"tree",4));
+    CHECK(!core->unmount(mount));
+    CHECK(!core->mount(&h,&mount,&info));
+    CHECK(!core->read(mount,"/wide",edge-4,got,6)&&!memcmp(got,"\0\0tree",6));
+    for(unsigned i=0;i<25;i++){
+        char p[]="/entryA";p[6]=(char)('A'+i);
+        CHECK(!core->read(mount,p,0,got,7)&&!memcmp(got,p,7));
+    }
+    CHECK(!core->truncate(mount,"/wide",70u<<20));
+    for(unsigned i=0;i<36;i++)
+        CHECK(!core->write(mount,"/wide",65536u+131072u*i,"Z",1));
+    CHECK(!core->unmount(mount));
+    CHECK(!core->mount(&ro,&mount,&info));
+    IfsFsExtentV2 ranges[65];unsigned nranges=0;
+    CHECK(!d->map(mount,"/wide",0,ranges,65,&nranges)&&nranges==65);
+    for(unsigned i=0;i<36;i++)
+        CHECK(!core->read(mount,"/wide",65536u+131072u*i,got,1)&&got[0]=='Z');
+    CHECK(!core->unmount(mount));
+    printf("ZFS sector %u 28 dnodes, triple-indirect write, 65+ runs and remount PASS\n",m.sector);
     printf("ZFS multi-label transaction format and ownership validation sector %u PASS\n",m.sector);
     result=0;
 done:

@@ -13,6 +13,30 @@ static IfsFsSessionRegistryV2 sessions=IFS_FS_SESSION_REGISTRY_INIT_V2;
 static int drain(Volume *v);
 static void *reserve(const Volume *v,size_t n){return v->h->allocate(v->h->context,n);}
 static void release(const Volume *v,void *p){if(p)v->h->release(v->h->context,p);}
+/* Checksum and extent storage belongs to the volume's host. Each
+ * data record can contribute at most one extent to its file. */
+static int resize_records(const Volume *v,File *f,unsigned capacity)
+{
+    if(capacity<=f->capacity)return 0;
+    Tag *tags=reserve(v,(size_t)capacity*sizeof(*tags));
+    Run *runs=reserve(v,(size_t)capacity*sizeof(*runs));
+    if(!tags||!runs){release(v,tags);release(v,runs);return IFS_FS_NO_MEMORY;}
+    if(f->capacity)memcpy(tags,f->tag,(size_t)f->capacity*sizeof(*tags));
+    if(f->count)memcpy(runs,f->run,(size_t)f->count*sizeof(*runs));
+    release(v,f->tag);release(v,f->run);
+    f->tag=tags;f->run=runs;f->capacity=capacity;
+    return 0;
+}
+static void release_files(const Volume *v,State *s)
+{
+    for(unsigned i=0;i<FILES;i++){
+        release(v,s->file[i].tag);release(v,s->file[i].run);
+    }
+}
+static void discard(const Volume *v,State *s)
+{
+    if(s){release_files(v,s);release(v,s);}
+}
 static uint64_t now(const Volume *v)
 {return v->h->realtime_ns?v->h->realtime_ns(v->h->context)/1000000000u:0;}
 static int barrier(const Volume *v){return v->h->flush(v->h->context)?IFS_FS_IO_ERROR:0;}
@@ -33,7 +57,7 @@ static int page_io(const Volume *v,uint64_t off,const uint8_t *p,unsigned n,int 
 static int disk_block(const Volume *v,const File *f,unsigned j,uint8_t *out)
 {
     unsigned b=ptr_at(f,j);
-    if(j>=MAX_DATA||b<FIRST||b>=v->state->end)return IFS_FS_CORRUPT;
+    if(j>=f->capacity||b<FIRST||b>=v->state->end)return IFS_FS_CORRUPT;
     int rc=rd(v,(uint64_t)b*B,out,B);if(rc)return rc;
     uint64_t sums[4];sum_record(out,sums);
     return memcmp(f->tag[j].sum,sums,sizeof(sums))?IFS_FS_CORRUPT:0;
@@ -45,7 +69,7 @@ static int add_run(File *f,unsigned b,unsigned n)
         Run *last=f->run+f->count-1;
         if(last->at+last->n==b){last->n+=n;return 0;}
     }
-    if(f->count>=RUNS)return IFS_FS_NO_SPACE;
+    if(f->count>=f->capacity)return IFS_FS_NO_SPACE;
     f->run[f->count++]=(Run){b,n};return 0;
 }
 
@@ -64,7 +88,7 @@ static int walk(const Volume *v,const LdZfsSummary *summary,State *s,File *f,
 {
     if(!level){
         uint64_t sector=get64(bp+8);
-        if(n!=1||first>=MAX_DATA||sector>=(s->asize/512)||sector%(B/512)||
+        if(n!=1||first>=f->capacity||sector>=(s->asize/512)||sector%(B/512)||
            !get64(bp+80)||get64(bp+80)>s->txg)return IFS_FS_CORRUPT;
         unsigned b=(unsigned)(START/B+sector/(B/512));
         if(b<FIRST||b>=s->end)return IFS_FS_CORRUPT;
@@ -75,7 +99,7 @@ static int walk(const Volume *v,const LdZfsSummary *summary,State *s,File *f,
     uint8_t *page=NULL;
     int rc=metadata(v,summary,bp,19,level,INDIRECT,&page);
     if(rc)return rc;
-    unsigned span=level==2?FAN:1;
+    unsigned span=child_span(level);
     if(n>span*FAN)rc=IFS_FS_CORRUPT;
     for(unsigned i=0;!rc&&i<n;i+=span)
         rc=walk(v,summary,s,f,page+(i/span)*128,level-1,first+i,n-i<span?n-i:span);
@@ -120,10 +144,11 @@ static int decode(const Volume *v,State *s)
         const uint8_t *d=table+ino*512,*z=d+192;
         unsigned l=0;while(l<50&&item[14+l])l++;
         if(f->len||!legal((const char *)item+14,l)||d[0]!=19||d[3]!=1||
-           get64(z+80)>MAX_DATA*B){rc=IFS_FS_CORRUPT;break;}
+           get64(z+80)>(uint64_t)(s->end-FIRST)*B){rc=IFS_FS_CORRUPT;break;}
         f->len=l;memcpy(f->name,item+14,l);f->size=(unsigned)get64(z+80);
         f->stamp=get64(z);f->generation=get64(z+64);
-        unsigned n=blocks(f->size),level=n<=1?0:n<=FAN?1:2;
+        unsigned n=blocks(f->size),level=level_for(n);
+        rc=resize_records(v,f,n);if(rc)break;
         if(d[2]!=level+1){rc=IFS_FS_CORRUPT;break;}
         if(n)rc=walk(v,&summary,s,f,d+64,level,0,n);
     }
