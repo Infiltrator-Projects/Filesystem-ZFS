@@ -15,7 +15,7 @@
 
 ## 1. Purpose and format scope
 
-ZFS pool identification and native metadata inspection. This repository owns the format-specific implementation of `ZFS.so` for InfiltratorOS.
+Native ZFS pool identification and a bounded offline ZPL file engine. This repository owns the format-specific implementation of `ZFS.so` for InfiltratorOS.
 
 ## 2. On-disk architecture and invariants
 
@@ -23,11 +23,13 @@ Physical labels, XDR configuration records, uberblocks and checksummed metadata 
 
 ## 3. Common V2 implementation and capabilities
 
-The provider declares CORE probe and a VOLUME format callback; consult exact hosted masks and qualification for format availability. Hosted and freestanding pool probes share the native label and uberblock reader. The regression advertises cancellation capability. The canonical entry point is `infiltrator_filesystem_api_v2`. Consumers must negotiate the actual profile and operation masks and use bounded, partition-relative host I/O. A source-level callback does not by itself establish that every format variant or host profile is qualified.
+The standalone module exposes full CORE, volume format, query, sync, metadata check, partial-publication repair, allocation reporting and relocation. Only the verified legacy SPA and ZPL v1 single-leaf, little-endian profile accepts file operations. The native probe also recognises a wider set of labels. There is no runtime OpenZFS or kernel dependency.
+
+The writer supports label-aligned images of 128 MiB through 4 GiB, 4 KiB vdev blocks, 64 KiB data records, a root micro-ZAP with up to 20 ordinary files of 49 printable ASCII bytes per name, 64 MiB per file and 64 physical runs per file. Metadata and space-map capacity, complete metaslabs and available contiguous space constrain writes. Individual file changes use a direct block pointer or one or two levels of indirect blocks. Checksummed data are validated as they are read. Check sync and unmount return codes because consecutive aligned appends may be buffered up to 2 MiB.
 
 ## 4. Integrity, mutation, allocation and recovery
 
-Do not infer dataset mounting, namespace traversal, file reads, arbitrary pool mutation, vdev topology support, transaction replay or BOOT eligibility. Historical analyser code is not a public capability contract. For destructive operations, require the applicable exclusive writable host, durability contract and format-specific validation. Never silently substitute a kernel or FUSE driver or treat a rejected or unavailable operation as success. Preserve original disk-format semantics; relocation and recovery are separate from ordinary file I/O.
+Each commit persists replacement data and the inactive generation of dnodes, space maps, dataset and MOS before publishing four independently sealed uberblock copies. A partial publication is repaired only after validating the selected dataset, metadata, four label configurations and prior slots. Tests cover six flush boundaries under each relocation policy and both sector sizes, plus process interruption through the independent package consumer. The OpenZFS zdb test walks the blocks and extracts the populated file for byte comparison. This does not qualify torn-sector recovery, arbitrary foreign pool updates, multi-device layouts, modern feature flags, encryption, snapshots, simultaneous ownership or physical BOOT.
 
 ## 5. Build, installation and release
 

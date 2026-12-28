@@ -118,7 +118,7 @@ jobs:
           for disk in corpus growth; do
             mkdir "$work/$disk"
             mv "$work/$disk.img" "$work/$disk/pool.img"
-            zdb -e -p "$work/$disk" -bccc LD_ZFS
+            zdb -e -p "$work/$disk" -bccc LDTM
           done
           "$work/media" preflight-mutations zfs
           "$work/media" qualify-recovery zfs
@@ -179,4 +179,4 @@ jobs:
           sha256sum dist/*.deb dist/*.run
           gh release create "$tag" dist/*.deb dist/*.run \
             --target "$GITHUB_SHA" --title "ZFS Common V2 pool probe $version" \
-            --notes "One Common V2-only ZFS.so and PDF, native source RUN and portable DEB. Hosted native legacy single-device pool creation qualified by OpenZFS zdb; hosted/freestanding label and pool geometry probing. No ZFS dataset/file namespace, no BOOT compatibility claim, no filesystem-specific kernel driver."
+            --notes "Native legacy single-leaf ZPL file operations, indirect trees, per-metaslab allocation, relocation and recovery of partial uberblock publication. Includes independent OpenZFS zdb extraction and block checks. See README for limits. No BOOT qualification."
