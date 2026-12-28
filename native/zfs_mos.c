@@ -427,7 +427,7 @@ int zfs_read_root_dataset_host_v2(const IfsFsHostRuntimeV2 *h,
     if(rc!=IFS_FS_OK)goto done;
     rc=object_dnode(h,&summary,mos,mos_order,directory,dn,&order);
     if(rc!=IFS_FS_OK)goto done;
-    if(dn[0]!=12u || dn[4]!=12u || word16(dn+10u,order)<256u) {
+    if((dn[0]!=12u && dn[0]!=196u) || dn[4]!=12u || word16(dn+10u,order)<256u) {
         rc=IFS_FS_CORRUPT;goto done;
     }
     const uint8_t *bonus=dn+64u+128u*dn[3];
@@ -435,7 +435,8 @@ int zfs_read_root_dataset_host_v2(const IfsFsHostRuntimeV2 *h,
     head=word64(bonus+8u,order);
     rc=object_dnode(h,&summary,mos,mos_order,head,dn,&order);
     if(rc!=IFS_FS_OK)goto done;
-    if(dn[0]!=16u || dn[4]!=16u || word16(dn+10u,order)<320u) {
+    /* OpenZFS can convert a DSL object to a metadata ZAP while retaining its bonus. */
+    if((dn[0]!=16u && dn[0]!=196u) || dn[4]!=16u || word16(dn+10u,order)<320u) {
         rc=IFS_FS_CORRUPT;goto done;
     }
     bonus=dn+64u+128u*dn[3];
