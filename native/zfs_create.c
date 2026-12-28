@@ -14,11 +14,13 @@
 #include <string.h>
 
 enum { BLK=4096, LABEL=262144, CONFIG=114688, START=4194304,
-       PLAN=1048576, MS_SHIFT=24, TXG=4, MOS_TABLE=16384 };
+       PLAN=8388608, TXG=4, MOS_TABLE=16384 };
 typedef struct {
     uint8_t *data;
-    uint32_t used;
-} Plan;
+    uint32_t used,base;
+    uint64_t txg;
+} Txn;
+#include "zpl.h"
 static atomic_flag create_gate=ATOMIC_FLAG_INIT;
 static void le16(uint8_t *p,uint16_t x)
 {p[0]=(uint8_t)x;p[1]=(uint8_t)(x>>8);}
@@ -74,7 +76,7 @@ static void leaf_config(Nv *n,uint64_t leaf,uint64_t asize)
     nv_begin(n);nv_text(n,"type","disk");nv_num(n,"id",0);
     nv_num(n,"guid",leaf);nv_text(n,"path","/dev/infiltrator-zfs");
     nv_num(n,"whole_disk",0);nv_num(n,"metaslab_array",13);
-    nv_num(n,"metaslab_shift",MS_SHIFT);nv_num(n,"ashift",12);
+    nv_num(n,"metaslab_shift",shift_for(asize));nv_num(n,"ashift",12);
     nv_num(n,"asize",asize);nv_num(n,"is_log",0);
     nv_num(n,"create_txg",TXG);nv_end(n);
 }
@@ -102,20 +104,20 @@ static size_t pool_config(uint8_t *out,size_t cap,const char *name,
 /* Block pointer addresses are relative to the vdev allocation origin.
  * Every initial metadata block has two physically distinct copies; the
  * MOS root has three. Use Fletcher-4, little endian, no compression. */
-static int put_block(Plan *p,const uint8_t *data,uint32_t bytes,
+static int put_block(Txn *p,const uint8_t *data,uint32_t bytes,
                      unsigned type,unsigned copies,uint8_t bp[128])
 {
     if(!bytes || bytes%BLK || copies<1 || copies>3 ||
        bytes>(PLAN-p->used)/copies)return IFS_FS_NO_SPACE;
     memset(bp,0,128);
     for(unsigned i=0;i<copies;++i) {
-        le64(bp+16u*i,bytes/512u);le64(bp+16u*i+8,p->used/512u);
+        le64(bp+16u*i,bytes/512u);le64(bp+16u*i+8,(p->base+p->used)/512u);
         memcpy(p->data+p->used,data,bytes);p->used+=bytes;
     }
     const uint64_t sectors=bytes/512u-1u;
     le64(bp+48,sectors|(sectors<<16)|(UINT64_C(2)<<32)|
         (UINT64_C(7)<<40)|((uint64_t)type<<48)|(UINT64_C(1)<<63));
-    le64(bp+80,TXG);le64(bp+88,1);
+    le64(bp+80,p->txg);le64(bp+88,1);
     uint64_t a=0,b=0,c=0,d=0;
     for(uint32_t i=0;i<bytes;i+=4) {
         a+=infiltratr_load_le32(data+i);b+=a;c+=b;d+=c;
@@ -153,7 +155,7 @@ static int zap_add(uint8_t *p,const char *name,uint64_t value)
     le64(p+free_slot,value);memcpy(p+free_slot+14,name,n+1);
     return IFS_FS_OK;
 }
-static int zap_object(Plan *p,uint8_t *dn,unsigned type,uint8_t *raw)
+static int zap_object(Txn *p,uint8_t *dn,unsigned type,uint8_t *raw)
 {
     uint8_t bp[128];int rc=put_block(p,raw,BLK,type,2,bp);
     if(rc==IFS_FS_OK)dnode(dn,type,0,0,BLK,bp);
@@ -167,14 +169,15 @@ static void dsl_dir(uint8_t *dn,uint64_t now,uint64_t head,uint64_t parent,
     le64(v+32,children);le64(v+40,used);
     le64(v+48,used);le64(v+56,used);le64(v+80,props);
 }
-/* Build dataset and MOS in dependency order. Reserve the space-map
- * blocks' own allocations, the final dnode table and all root copies
- * before recording the single contiguous first-metaslab allocation. */
-static int build_transaction(Plan *p,const char *name,uint64_t pool,
-    uint64_t leaf,uint64_t asize,uint64_t now,uint64_t fsid,uint64_t dataset_guid,
-    uint8_t rootbp[128])
+#include "metaslabs.h"
+/* Both the initial transaction and subsequent CoW writes use one encoder. */
+static int build_transaction(Txn *p,const State *s,uint8_t rootbp[128])
 {
-    uint8_t raw[BLK],bp[128],dataset_bp[128],table[BLK]={0};
+    const uint64_t pool=s->pool,leaf=s->leaf,asize=s->asize,now=s->created;
+    const uint64_t fsid=s->fsid,dataset_guid=s->guid;
+    const char *name=s->name;
+    p->used=0;p->txg=s->txg;p->base=(unsigned)(s->txg&1u)*PLAN;
+    uint8_t raw[BLK],bp[128],dataset_bp[128],table[MOS_TABLE]={0};
     uint8_t mos[MOS_TABLE]={0};int rc;
 #define TRY(x) do {rc=(x);if(rc!=IFS_FS_OK)return rc;}while(0)
 #define DN(i) (mos+512u*(i))
@@ -185,11 +188,18 @@ static int build_transaction(Plan *p,const char *name,uint64_t pool,
     TRY(zap_add(raw,"DELETE_QUEUE",2));
     TRY(zap_object(p,table+512,21,raw));
     zap_begin(raw,fsid+1);TRY(zap_object(p,table+1024,22,raw));
-    zap_begin(raw,fsid+2);TRY(put_block(p,raw,BLK,20,2,bp));
+    unsigned owners=0;uint64_t payload=0;
+    zap_begin(raw,fsid+2);
+    for(unsigned i=0;i<FILES;i++){
+        const File *f=s->file+i;if(!f->len)continue;
+        if(!legal(f->name,f->len))return IFS_FS_CORRUPT;
+        TRY(zap_add(raw,f->name,i+4));owners++;payload+=(uint64_t)blocks(f->size)*B;
+    }
+    TRY(put_block(p,raw,BLK,20,2,bp));
     dnode(table+1536,20,17,264,BLK,bp);
     uint8_t *z=table+1536+192;
     for(unsigned i=0;i<4;++i)le64(z+16u*i,now);
-    le64(z+64,1);le64(z+72,0040755);le64(z+80,2);
+    le64(z+64,1);le64(z+72,0040755);le64(z+80,2+owners);
     le64(z+88,3);le64(z+96,2);
     /* Legacy inline ACL: owner, owning group, everyone. */
     le32(z+184,3);
@@ -199,10 +209,13 @@ static int build_transaction(Plan *p,const char *name,uint64_t pool,
         le32(ace,UINT32_MAX);le32(ace+4,i?0x1200a9:0x1f01ff);
         le16(ace+8,flags[i]);
     }
-    TRY(put_block(p,table,BLK,10,2,bp));
-    memset(raw,0,BLK);dnode(raw,10,0,0,BLK,bp);le64(raw+704,2);
+    for(unsigned i=0;i<FILES;i++)if(s->file[i].len)
+        TRY(file_node(p,s->file+i,table+(i+4)*512,z+184));
+    TRY(put_block(p,table,MOS_TABLE,10,2,bp));
+    le64(bp+88,owners+3);
+    memset(raw,0,BLK);dnode(raw,10,0,0,MOS_TABLE,bp);le64(raw+704,2);
     TRY(put_block(p,raw,BLK,11,2,dataset_bp));
-    const uint64_t dataset_used=p->used;
+    const uint64_t dataset_used=p->used+payload;
     /* MOS pool directory and packed trusted topology. */
     zap_begin(raw,pool);
     TRY(zap_add(raw,"config",2));TRY(zap_add(raw,"root_dataset",3));
@@ -226,31 +239,17 @@ static int build_transaction(Plan *p,const char *name,uint64_t pool,
     uint8_t *ds=DN(9)+192;
     le64(ds,3);le64(ds+32,10);le64(ds+48,now);le64(ds+56,1);
     le64(ds+64,11);le64(ds+72,dataset_used);
-    le64(ds+80,dataset_used/2);le64(ds+88,dataset_used/2);
+    le64(ds+80,(dataset_used+payload)/2);le64(ds+88,(dataset_used+payload)/2);
     le64(ds+104,fsid&UINT64_C(0x00ffffffffffffff));le64(ds+112,dataset_guid);
     memcpy(ds+128,dataset_bp,128);
-    memset(raw,0,BLK);le64(raw,14);
-    TRY(put_block(p,raw,BLK,2,2,bp));dnode(DN(13),2,0,0,BLK,bp);
-    const uint64_t final_used=p->used+2u*BLK+2u*MOS_TABLE+3u*BLK;
-    if(final_used>PLAN || final_used>(UINT64_C(1)<<MS_SHIFT) ||
-       final_used/BLK>32768u)return IFS_FS_NO_SPACE;
-    memset(raw,0,BLK);
-    /* A single legacy SM_ALLOC record: run length minus one, at offset
-     * zero. The allocated bytes include the space map and final roots. */
-    le64(raw,final_used/BLK-1u);
-    TRY(put_block(p,raw,BLK,8,2,bp));dnode(DN(14),8,7,24,BLK,bp);
-    /* Legacy space maps have a 24-byte bonus in the conventional
-     * three-pointer dnode, yielding a 64-byte bonus capacity. A
-     * one-pointer dnode has 320 bytes of bonus capacity and OpenZFS
-     * interprets that as a feature-enabled histogram space map. */
-    DN(14)[3]=3u;
-    le64(DN(14)+448,14);le64(DN(14)+456,8);le64(DN(14)+464,final_used);
+    uint64_t final_used=0;TRY(maps(p,s,mos,&final_used));
     dsl_dir(DN(3),now,9,0,6,5,final_used);
     dsl_dir(DN(4),now,0,3,8,7,final_used-dataset_used);
-    TRY(put_block(p,mos,MOS_TABLE,10,2,bp));
+    unsigned objects=0;for(unsigned j=0;j<32;j++)objects+=mos[j*512]!=0;
+    TRY(put_block(p,mos,MOS_TABLE,10,2,bp));le64(bp+88,objects);
     memset(raw,0,BLK);dnode(raw,10,0,0,MOS_TABLE,bp);le64(raw+704,1);
     TRY(put_block(p,raw,BLK,11,3,rootbp));
-    return p->used==final_used?IFS_FS_OK:IFS_FS_CORRUPT;
+    return p->used+payload==final_used?IFS_FS_OK:IFS_FS_CORRUPT;
 #undef ZAP
 #undef DN
 #undef TRY
@@ -301,8 +300,13 @@ static int create_pool(const IfsFsHostRuntimeV2 *h,const char *name)
         if(label)h->release(h->context,label);
         return IFS_FS_NO_MEMORY;
     }
-    Plan p={.data=plan};uint8_t root[128];
-    rc=build_transaction(&p,name,ids[0],ids[1],asize,now,ids[2],ids[3],root);
+    Txn p={.data=plan};uint8_t root[128];
+    State *s=h->allocate(h->context,sizeof(*s));
+    if(!s){rc=IFS_FS_NO_MEMORY;goto done;}
+    memset(s,0,sizeof(*s));s->pool=ids[0];s->leaf=ids[1];
+    s->asize=asize;s->created=now;s->fsid=ids[2];s->guid=ids[3];
+    s->txg=TXG;s->end=usable(asize);memcpy(s->name,name,strlen(name)+1);
+    rc=build_transaction(&p,s,root);h->release(h->context,s);
     if(rc!=IFS_FS_OK)goto done;
     memset(label,0,LABEL);
     /* Validate both XDR configurations before the first destructive write. */
