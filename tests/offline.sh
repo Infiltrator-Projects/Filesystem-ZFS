@@ -22,7 +22,7 @@ for s in 512 4096; do
     "$bin" "$driver" "$work/$s/pool.img" "$s"
     if command -v zdb >/dev/null; then
         zdb -e -p "$work/$s" -bccc TEST
-        zdb -e -p "$work/$s" -r TEST /long-filename-across-slots.bin "$work/got$s"
+        zdb -e -p "$work/$s" -r TEST long-filename-across-slots.bin "$work/got$s"
         cmp expected "$work/got$s"
     fi
 done
