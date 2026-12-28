@@ -196,7 +196,7 @@ static int check_block(const uint8_t *raw,uint32_t size,uint32_t checksum,
     return IFS_FS_OK;
 }
 
-static int read_metadata_block(const IfsFsHostRuntimeV2 *h,
+int zfs_read_metadata_v2(const IfsFsHostRuntimeV2 *h,
     const LdZfsSummary *summary,const uint8_t *bp,LdZfsByteOrder pointer_order,
     unsigned expected_type,unsigned expected_level,uint8_t **out,
     uint32_t *length,LdZfsByteOrder *data_order)
@@ -289,7 +289,7 @@ static int open_mos(const IfsFsHostRuntimeV2 *h,LdZfsSummary *summary,
     if(word64(ub,s.byte_order)!=UINT64_C(0xbab10c) ||
        word64(ub+16,s.byte_order)!=s.uberblock_txg)return IFS_FS_CORRUPT;
     const uint8_t *bp=ub+40u;
-    rc=read_metadata_block(h,&s,bp,s.byte_order,11u,0u,out,length,data_order);
+    rc=zfs_read_metadata_v2(h,&s,bp,s.byte_order,11u,0u,out,length,data_order);
     if(rc!=IFS_FS_OK)return rc;
     const uint8_t *logical=*out;
     const LdZfsByteOrder order=*data_order;
@@ -346,7 +346,7 @@ static int object_block(const IfsFsHostRuntimeV2 *h,const LdZfsSummary *summary,
         if(!word64(pointer,order) && !word64(pointer+8u,order)) {
             rc=IFS_FS_NOT_FOUND;goto done;
         }
-        rc=read_metadata_block(h,summary,pointer,order,dnode[0],level,
+        rc=zfs_read_metadata_v2(h,summary,pointer,order,dnode[0],level,
                                &block,&length,&order);
         if(rc!=IFS_FS_OK)goto done;
         if(!level)break;
@@ -473,7 +473,7 @@ int zfs_read_root_dataset_host_v2(const IfsFsHostRuntimeV2 *h,
     if(word64(bonus,order)!=directory || word64(bonus+40u,order)) {
         rc=IFS_FS_CORRUPT;goto done;
     }
-    rc=read_metadata_block(h,&summary,bonus+128u,order,11u,0u,out,bytes,data_order);
+    rc=zfs_read_metadata_v2(h,&summary,bonus+128u,order,11u,0u,out,bytes,data_order);
     if(rc!=IFS_FS_OK)goto done;
     if(*bytes<1024u || (*out)[0]!=10u ||
        word64(*out+704u,*data_order)!=2u) {

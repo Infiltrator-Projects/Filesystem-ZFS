@@ -57,7 +57,7 @@ int main(int argc, char **argv)
     const IfsFsCoreOpsV2 *core = (const void *)ifs_fs_group_v2(api, IFS_FS_GROUP_CORE);
     uint64_t profile = (IFS_FS_PROFILE_HOSTED | IFS_FS_PROFILE_FREESTANDING | IFS_FS_PROFILE_FIRMWARE);
     if (api->runtime_profiles != profile || !core || !core->probe ||
-        core->header.capabilities != IFS_FS_CORE_PROBE || core->mount || core->read) return 1;
+        core->header.capabilities != IFS_FS_CORE_ALL || !core->mount || !core->read) return 1;
     Device device = {.fd = open(argv[2], O_RDONLY)};
     struct stat st;
     if (device.fd < 0 || fstat(device.fd, &st) || !S_ISREG(st.st_mode)) return 1;

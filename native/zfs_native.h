@@ -99,4 +99,10 @@ int zfs_format_host_v2(const IfsFsHostRuntimeV2 *host,uint32_t variant,
 bool zfs_probe(const char *path);
 const char *zfs_byte_order_name(const LdZfsSummary *summary);
 
+int zfs_read_metadata_v2(const IfsFsHostRuntimeV2 *,const LdZfsSummary *,const uint8_t *,
+                         LdZfsByteOrder,unsigned,unsigned,uint8_t **,uint32_t *,LdZfsByteOrder *);
+extern const IfsFsCoreOpsV2 zfs_core_v2;
+extern const IfsFsVolumeOpsV2 zfs_volume_v2;
+extern const IfsFsDefragOpsV2 defrag_ops;
+extern const IfsFsAllocationOpsV2 allocation_ops;
 #endif

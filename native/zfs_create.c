@@ -377,3 +377,31 @@ int zfs_format_host_v2(const IfsFsHostRuntimeV2 *h,uint32_t variant,
     atomic_flag_clear_explicit(&create_gate,memory_order_release);
     return rc;
 }
+
+#include "inspect.h"
+#include "commit.h"
+#include "sessions.h"
+#include "update.h"
+#include "namespace.h"
+#include "relocate.h"
+static int zfs_v2_probe(const IfsFsHostRuntimeV2 *host, uint32_t *variant)
+{
+    LdZfsSummary summary;
+    int result;
+    if (!variant) return IFS_FS_INVALID;
+    *variant = 0u;
+    result = zfs_read_summary_host_v2(host, &summary);
+    if (result == IFS_FS_OK)
+        *variant = (uint32_t)summary.byte_order;
+    return result;
+}
+
+const IfsFsCoreOpsV2 zfs_core_v2={
+    .header={2,sizeof(zfs_core_v2),IFS_FS_GROUP_CORE,0,IFS_FS_CORE_ALL},
+    .probe=zfs_v2_probe,.mount=mount_volume,.unmount=unmount_volume,
+    .stat=mounted_stat,.directory_entry=mounted_directory_entry,.read=mounted_read,
+    .create=create_file,.write=write_file,.truncate=truncate_file,.remove=remove_file,.rename=rename_file};
+const IfsFsVolumeOpsV2 zfs_volume_v2={
+    .header={2,sizeof(zfs_volume_v2),IFS_FS_GROUP_VOLUME,0,IFS_FS_VOLUME_QUERY|IFS_FS_VOLUME_FORMAT|
+        IFS_FS_VOLUME_CHECK|IFS_FS_VOLUME_REPAIR|IFS_FS_VOLUME_SYNC},
+    .query=mounted_query,.format=format_volume,.check=check_volume,.repair=recover_volume,.sync=sync_volume};

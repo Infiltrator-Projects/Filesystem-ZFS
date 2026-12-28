@@ -68,13 +68,13 @@ int main(void)
     CHECK(ifs_fs_api_v2_valid(api, "zfs"));
     CHECK(api->runtime_profiles == (IFS_FS_PROFILE_HOSTED | IFS_FS_PROFILE_FREESTANDING | IFS_FS_PROFILE_FIRMWARE));
     CHECK(api->group_mask == (IFS_FS_GROUP_BIT(IFS_FS_GROUP_CORE)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_FORMAT_PROFILE)|
-                        IFS_FS_GROUP_BIT(IFS_FS_GROUP_VOLUME)));
+                        IFS_FS_GROUP_BIT(IFS_FS_GROUP_VOLUME)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_DEFRAG)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_ALLOCATION)));
     const IfsFsVolumeOpsV2 *vol=(const void *)ifs_fs_group_v2(api,IFS_FS_GROUP_VOLUME);
-    CHECK(vol && vol->format && vol->header.capabilities==IFS_FS_VOLUME_FORMAT);
+    CHECK(vol && vol->format && vol->header.capabilities==(IFS_FS_VOLUME_FORMAT|IFS_FS_VOLUME_QUERY|IFS_FS_VOLUME_CHECK|IFS_FS_VOLUME_REPAIR|IFS_FS_VOLUME_SYNC));
     const IfsFsCoreOpsV2 *core =
         (const IfsFsCoreOpsV2 *)ifs_fs_group_v2(api, IFS_FS_GROUP_CORE);
-    CHECK(core && core->header.capabilities == IFS_FS_CORE_PROBE);
-    CHECK(core->probe && !core->mount && !core->write && !core->read);
+    CHECK(core && core->header.capabilities == IFS_FS_CORE_ALL);
+    CHECK(core->probe && core->mount && core->write && core->read);
 
     Image image = {0};
     image.length = 2u * 1024u * 1024u;
