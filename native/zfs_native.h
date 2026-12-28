@@ -33,7 +33,7 @@ typedef struct {
     uint32_t root_type;
     uint32_t root_level;
     bool root_embedded;
-    bool config_known;
+    bool config_known,exported;
     bool single_leaf_supported;
     bool mos_features_present;
     bool mos_features_supported;
@@ -86,7 +86,16 @@ int zfs_analyse_exact(const char *path, LdZfsAnalysis *analysis,
                       char *error, size_t error_size);
 void zfs_analysis_destroy(LdZfsAnalysis *analysis);
 int zfs_read_summary_host_v2(const IfsFsHostRuntimeV2 *host, LdZfsSummary *summary);
-/* Internal Common V2 MOS bootstrap; does not advertise namespace access. */
+typedef struct {
+    const IfsFsHostRuntimeV2 *h;
+    LdZfsSummary pool;
+    LdZfsByteOrder order;
+    uint8_t meta[512];
+    uint64_t root,registry,layouts;
+} ZfsReader;
+int zfs_reader_open(ZfsReader *,const IfsFsHostRuntimeV2 *);
+int zfs_reader_entry(const ZfsReader *,const char *,unsigned,unsigned,IfsFsEntryV2 *);
+int zfs_reader_read(const ZfsReader *,const char *,uint64_t,void *,unsigned);
 int zfs_read_mos_host_v2(const IfsFsHostRuntimeV2 *host,uint8_t **out,
                          uint32_t *length,LdZfsByteOrder *data_order);
 int zfs_read_mos_dnode_host_v2(const IfsFsHostRuntimeV2 *host,uint64_t object,

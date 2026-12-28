@@ -5,6 +5,7 @@ typedef struct {
     IfsFsHostRuntimeV2 runtime;
     const IfsFsHostRuntimeV2 *h;
     State *state;
+    ZfsReader *reader;
     void *plan;
     unsigned dirty,stale,buffered,file_id;
     uint8_t *cache;

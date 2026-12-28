@@ -210,8 +210,8 @@ int zfs_read_metadata_v2(const IfsFsHostRuntimeV2 *h,
     const uint32_t compression=(uint32_t)((prop>>32u)&127u);
     const uint32_t checksum=(uint32_t)((prop>>40u)&255u);
     const LdZfsByteOrder order=(prop>>63u)?LD_ZFS_BYTE_ORDER_LITTLE:LD_ZFS_BYTE_ORDER_BIG;
-    /* Bound this bootstrap reader to ordinary metadata blocks. */
-    if(lsize>131072u || psize>lsize)return IFS_FS_UNSUPPORTED;
+    /* Data records may use the large_blocks feature. */
+    if(lsize>(expected_type==19u?16777216u:131072u) || psize>lsize)return IFS_FS_UNSUPPORTED;
     if(compression!=2u && compression!=3u && compression!=14u && compression!=15u)
         return IFS_FS_UNSUPPORTED;
     if(checksum!=6u && checksum!=7u && checksum!=8u)return IFS_FS_UNSUPPORTED;
@@ -328,8 +328,9 @@ static int object_block(const IfsFsHostRuntimeV2 *h,const LdZfsSummary *summary,
     const uint32_t blocksize=(uint32_t)word16(dnode+8u,order)*512u;
     unsigned level=dnode[2]-1u;
     uint64_t entries=1u,span=1u;
-    if(blocksize>131072u || blocksize<512u ||
-       !blocksize || blockid>word64(dnode+16u,order)){rc=IFS_FS_NOT_FOUND;goto done;}
+    if(blocksize>(dnode[0]==19u?16777216u:131072u))return IFS_FS_UNSUPPORTED;
+    if(blocksize<512u)return IFS_FS_CORRUPT;
+    if(blockid>word64(dnode+16u,order)){rc=IFS_FS_NOT_FOUND;goto done;}
     if(level) {
         if(dnode[1]<12u || dnode[1]>17u){rc=IFS_FS_UNSUPPORTED;goto done;}
         entries=UINT64_C(1)<<(dnode[1]-7u);
@@ -338,11 +339,12 @@ static int object_block(const IfsFsHostRuntimeV2 *h,const LdZfsSummary *summary,
             span*=entries;
         }
     }
-    if(blockid/span>=dnode[3]){rc=IFS_FS_NOT_FOUND;goto done;}
+    if(blockid/span>=dnode[3]){rc=IFS_FS_CORRUPT;goto done;}
     uint8_t pointer[128];
     memcpy(pointer,dnode+64u+128u*(blockid/span),sizeof(pointer));
     uint64_t remaining=blockid%span;
     for(;;) {
+        if(word64(pointer+48u,order)&(UINT64_C(1)<<39u)){rc=IFS_FS_UNSUPPORTED;goto done;}
         if(!word64(pointer,order) && !word64(pointer+8u,order)) {
             rc=IFS_FS_NOT_FOUND;goto done;
         }
@@ -454,3 +456,5 @@ int zfs_read_root_dataset_host_v2(const IfsFsHostRuntimeV2 *h,
 done:
     h->release(h->context,mos);return rc;
 }
+
+#include "zpl_reader.h"

@@ -200,6 +200,8 @@ static bool zfs_parse_nvpair(ZfsXdr *xdr, unsigned depth,
                 summary->pool_guid = value;
             else if (strcmp(name, "guid") == 0)
                 summary->leaf_guid = value;
+            else if (strcmp(name, "state") == 0)
+                summary->exported = value == 1U;
             else if (strcmp(name, "top_guid") == 0)
                 summary->top_guid = value;
         }

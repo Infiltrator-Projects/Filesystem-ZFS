@@ -12,13 +12,21 @@ static int conflict(int writer)
 }
 static void destroy(Volume *v)
 {
-    discard(v,v->state);release(v,v->plan);release(v,v->cache);
+    discard(v,v->state);release(v,v->reader);release(v,v->plan);release(v,v->cache);
     v->h->release(v->h->context,v);
 }
 static int info_impl(Volume *v,IfsFsVolumeInfoV2 *out)
 {
     if(!out||out->structure_bytes<sizeof(*out))return IFS_FS_INVALID;
     int rc=drain(v);if(rc)return rc;
+    if(v->reader){
+        const LdZfsSummary *p=&v->reader->pool;
+        out->variant=p->byte_order;out->max_name_bytes=255;
+        out->block_bytes=1u<<p->ashift;
+        out->total_bytes=p->size_bytes;
+        out->free_bytes=0; /* No space allocatable by a read-only import. */
+        return 0;
+    }
     const State *s=v->state;
     unsigned free=s->end-FIRST;
     for(unsigned i=0;i<FILES;i++)free-=blocks(s->file[i].size);
@@ -31,8 +39,9 @@ static int mount_volume(const IfsFsHostRuntimeV2 *h,void **out,IfsFsVolumeInfoV2
     if(!out||!info||info->structure_bytes<sizeof(*info)||!ifs_fs_host_v2_valid(h))
         return IFS_FS_INVALID;
     *out=NULL;
-    if(h->volume_bytes<(128u<<20)||h->volume_bytes>(UINT64_C(4)<<30)||
-       h->logical_sector_bytes>BLK||h->volume_bytes%LABEL)return IFS_FS_UNSUPPORTED;
+    int profile=h->volume_bytes>=(128u<<20) && h->volume_bytes<=(UINT64_C(4)<<30) &&
+                h->logical_sector_bytes<=BLK && !(h->volume_bytes%LABEL);
+    if(!profile && !(h->capabilities&IFS_FS_HOST_READ_ONLY))return IFS_FS_UNSUPPORTED;
     if(atomic_flag_test_and_set(&opening))return IFS_FS_BUSY;
     int rc=conflict(!(h->capabilities&IFS_FS_HOST_READ_ONLY))?IFS_FS_BUSY:0;
     Volume *v=NULL;
@@ -46,8 +55,14 @@ static int mount_volume(const IfsFsHostRuntimeV2 *h,void **out,IfsFsVolumeInfoV2
         }
     }
     uint8_t root[128];
-    if(!rc)rc=decode(v,v->state);
-    if(!rc)rc=verify_state(v,v->state,&v->stale,root);
+    if(!rc){
+        rc=profile?decode(v,v->state):IFS_FS_UNSUPPORTED;
+        if(rc==IFS_FS_UNSUPPORTED && (h->capabilities&IFS_FS_HOST_READ_ONLY)){
+            discard(v,v->state);v->state=NULL;
+            v->reader=reserve(v,sizeof(*v->reader));
+            rc=v->reader?zfs_reader_open(v->reader,v->h):IFS_FS_NO_MEMORY;
+        }else if(!rc)rc=verify_state(v,v->state,&v->stale,root);
+    }
     if(!rc){v->dirty=!!v->stale;rc=info_impl(v,info);}
     if(!rc)rc=ifs_fs_session_publish_v2(&sessions,&v->session,v,out);
     if(rc&&v)destroy(v);

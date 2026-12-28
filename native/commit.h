@@ -76,6 +76,7 @@ static int check_impl(Volume *v,uint32_t flags,uint64_t *errors)
 {
     if(!errors||flags)return IFS_FS_INVALID;
     *errors=0;
+    if(v->reader)return IFS_FS_UNSUPPORTED;
     int rc=drain(v);if(rc)return rc;
     uint8_t root[128];unsigned stale=0;
     rc=verify_state(v,v->state,&stale,root);

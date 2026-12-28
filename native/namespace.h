@@ -4,6 +4,7 @@ static int describe(Volume *v,const char *path,unsigned list,unsigned index,IfsF
     if(!out||out->structure_bytes<sizeof(*out)||!out->name||!path||path[0]!='/')
         return IFS_FS_INVALID;
     int rc=drain(v);if(rc)return rc;
+    if(v->reader)return zfs_reader_entry(v->reader,path,list,index,out);
     State *s=v->state;const File *f=NULL;
     if(list){
         if(path[1])return IFS_FS_NOT_FOUND;
@@ -28,6 +29,7 @@ static int read_impl(Volume *v,const char *path,uint64_t at,void *dst,unsigned n
 {
     if(!dst&&n)return IFS_FS_INVALID;
     int rc=drain(v);if(rc)return rc;
+    if(v->reader)return zfs_reader_read(v->reader,path,at,dst,n);
     unsigned len;int i=lookup(v->state,path,&len);
     if(i<0)return i==-2?IFS_FS_INVALID:IFS_FS_NOT_FOUND;
     const File *f=v->state->file+i;
