@@ -404,38 +404,7 @@ int zfs_read_mos_dnode_host_v2(const IfsFsHostRuntimeV2 *h,uint64_t object,
     h->release(h->context,mos);return rc;
 }
 
-/* The initial legacy pool profile stores its object directory as a
- * micro-ZAP. Scan every entry, reject unterminated or duplicate names,
- * and return only a unique exact name match. Fat-ZAP is not guessed. */
-static int microzap_lookup(const IfsFsHostRuntimeV2 *h,const LdZfsSummary *summary,
-    const uint8_t dn[512],LdZfsByteOrder order,const char *name,uint64_t *value)
-{
-    *value=0u;
-    if(word64(dn+16u,order)!=0u)return IFS_FS_UNSUPPORTED;
-    uint8_t *block=NULL;uint32_t length=0;
-    int rc=object_block(h,summary,dn,order,0u,&block,&length,&order);
-    if(rc!=IFS_FS_OK)return rc;
-    if(length<64u || length%64u) {rc=IFS_FS_CORRUPT;goto done;}
-    if(word64(block,order)!=UINT64_C(0x8000000000000003)) {
-        rc=IFS_FS_UNSUPPORTED;goto done;
-    }
-    unsigned found=0;
-    for(uint32_t i=64u;i<length;i+=64u) {
-        const char *key=(const char*)block+i+14u;
-        if(!*key)continue;
-        size_t n=0;
-        while(n<50u && key[n])++n;
-        if(n==50u){rc=IFS_FS_CORRUPT;goto done;}
-        if(strlen(name)==n && !memcmp(key,name,n)) {
-            if(found++){rc=IFS_FS_CORRUPT;goto done;}
-            *value=word64(block+i,order);
-        }
-    }
-    rc=found?IFS_FS_OK:IFS_FS_NOT_FOUND;
-done:
-    if(rc!=IFS_FS_OK)*value=0u;
-    h->release(h->context,block);return rc;
-}
+#include "zap_read.h"
 
 /* Validate the root dataset chain: MOS directory -> DSL directory ->
  * head dataset -> its checked ZFS object set. This proves the native
@@ -454,7 +423,7 @@ int zfs_read_root_dataset_host_v2(const IfsFsHostRuntimeV2 *h,
     rc=object_dnode(h,&summary,mos,mos_order,1u,dn,&order);
     if(rc!=IFS_FS_OK)goto done;
     if(dn[0]!=1u){rc=IFS_FS_CORRUPT;goto done;}
-    rc=microzap_lookup(h,&summary,dn,order,"root_dataset",&directory);
+    rc=zap_lookup(h,&summary,dn,order,"root_dataset",&directory);
     if(rc!=IFS_FS_OK)goto done;
     rc=object_dnode(h,&summary,mos,mos_order,directory,dn,&order);
     if(rc!=IFS_FS_OK)goto done;
