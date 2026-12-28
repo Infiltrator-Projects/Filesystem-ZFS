@@ -312,6 +312,38 @@ int zfs_read_mos_host_v2(const IfsFsHostRuntimeV2 *h,uint8_t **out,
     return open_mos(h,&summary,out,length,data_order);
 }
 
+/* Embedded data lives in the validated parent pointer. Its fourteen
+ * payload words omit blk_prop and blk_birth. Each word contributes its
+ * least significant byte first, independent of the containing byte order. */
+static int embedded_block(const IfsFsHostRuntimeV2 *h,const LdZfsSummary *s,
+    const uint8_t *bp,LdZfsByteOrder o,unsigned type,unsigned level,uint32_t length,
+    uint8_t **out,uint32_t *bytes,LdZfsByteOrder *order)
+{
+    uint64_t prop=word64(bp+48u,o),birth=word64(bp+80u,o);
+    unsigned packed=1u+(unsigned)((prop>>25u)&127u),method=(unsigned)((prop>>32u)&127u);
+    if(((prop>>40u)&255u) || ((prop>>61u)&3u))return IFS_FS_UNSUPPORTED;
+    if(level || ((prop>>56u)&31u) || ((prop>>48u)&255u)!=type ||
+       (prop&0x1ffffffu)+1u!=length || packed>112u || packed>length ||
+       !birth || birth>s->uberblock_txg)return IFS_FS_CORRUPT;
+    uint8_t in[112];
+    for(unsigned i=0,j=0;i<16u;i++){
+        if(i==6u || i==10u)continue;
+        infiltratr_store_le64(in+j,word64(bp+i*8u,o));j+=8u;
+    }
+    uint8_t *p=h->allocate(h->context,length);
+    if(!p)return IFS_FS_NO_MEMORY;
+    int rc=0;
+    if(method==2u && packed==length)memcpy(p,in,length);
+    else if(method==3u)rc=decompress_lzjb(in,packed,p,length);
+    else if(method==14u)rc=decompress_zle(in,packed,p,length);
+    else if(method==15u)rc=decompress_lz4(in,packed,p,length);
+    else{h->release(h->context,p);return IFS_FS_UNSUPPORTED;}
+    if(rc){h->release(h->context,p);return IFS_FS_CORRUPT;}
+    *out=p;*bytes=length;
+    *order=(prop>>63u)?LD_ZFS_BYTE_ORDER_LITTLE:LD_ZFS_BYTE_ORDER_BIG;
+    return 0;
+}
+
 /* Read one logical dnode block. Root and indirect addresses are
  * verified before use; each pointer is decoded in its containing
  * block's byte order. This helper is shared by MOS and dataset reads. */
@@ -344,7 +376,8 @@ static int object_block(const IfsFsHostRuntimeV2 *h,const LdZfsSummary *summary,
     memcpy(pointer,dnode+64u+128u*(blockid/span),sizeof(pointer));
     uint64_t remaining=blockid%span;
     for(;;) {
-        if(word64(pointer+48u,order)&(UINT64_C(1)<<39u)){rc=IFS_FS_UNSUPPORTED;goto done;}
+        if(word64(pointer+48u,order)&(UINT64_C(1)<<39u))
+            return embedded_block(h,summary,pointer,order,dnode[0],level,blocksize,out,bytes,data_order);
         if(!word64(pointer,order) && !word64(pointer+8u,order)) {
             rc=IFS_FS_NOT_FOUND;goto done;
         }

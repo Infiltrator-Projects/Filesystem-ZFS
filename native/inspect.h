@@ -89,8 +89,13 @@ static int walk(const Volume *v,const LdZfsSummary *summary,State *s,File *f,
 {
     if(!level){
         uint64_t sector=get64(bp+8);
-        if(n!=1||first>=f->capacity||sector>=(s->asize/512)||sector%(B/512)||
+        if(n!=1||first>=f->capacity||sector>=(s->asize/512)||
            !get64(bp+80)||get64(bp+80)>s->txg)return IFS_FS_CORRUPT;
+        /* Other writers can choose different record sizes, compression
+         * and any ashift-aligned DVA. Never rewrite those as fixed runs. */
+        uint64_t prop=get64(bp+48);
+        if(sector%(B/512) || (prop&0xffffu)!=B/512-1u ||
+           ((prop>>32u)&255u)!=2u || ((prop>>40u)&255u)!=7u)return IFS_FS_UNSUPPORTED;
         unsigned b=(unsigned)(START/B+sector/(B/512));
         if(b<FIRST||b>=s->end)return IFS_FS_CORRUPT;
         f->tag[first].txg=get64(bp+80);
