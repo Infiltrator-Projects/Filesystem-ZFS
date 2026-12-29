@@ -50,8 +50,13 @@ static int mount_volume(const IfsFsHostRuntimeV2 *h,void **out,IfsFsVolumeInfoV2
         if(!v)rc=IFS_FS_NO_MEMORY;
         else{
             memset(v,0,sizeof(*v));ifs_fs_session_copy_host_v2(&v->runtime,h);
-            v->h=&v->runtime;v->state=reserve(v,sizeof(State));
-            if(!v->state)rc=IFS_FS_NO_MEMORY;
+            v->h=&v->runtime;
+            /* Only decode() initialises the per-file allocations. A pool
+             * outside the writable geometry goes straight to the reader. */
+            if(profile){
+                v->state=reserve(v,sizeof(State));
+                if(!v->state)rc=IFS_FS_NO_MEMORY;
+            }
         }
     }
     uint8_t root[128];

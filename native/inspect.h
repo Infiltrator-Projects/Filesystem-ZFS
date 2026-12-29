@@ -120,6 +120,23 @@ static int decode(const Volume *v,State *s)
        summary.uberblock_version!=1||summary.uberblock_txg<TXG||summary.ashift!=12||
        summary.top_vdev_asize!=v->h->volume_bytes-START-2*LABEL||
        summary.metaslab_shift!=shift_for(summary.top_vdev_asize))return IFS_FS_UNSUPPORTED;
+    /* A legacy pool may have been imported, updated and exported by
+     * OpenZFS. Its version and GUIDs remain unchanged. The offline writer
+     * requires a 4 KiB uncompressed MOS with three adjacent copies in the
+     * transaction's reserved region. Other layouts require the ZPL reader,
+     * which checks the exported state and verifies the MOS independently. */
+    uint64_t base=(summary.uberblock_txg&1u)*PLAN;
+    if(summary.root_lsize!=BLK||summary.root_psize!=BLK||
+       summary.root_compression!=2||summary.root_checksum!=7||
+       summary.root_logical_birth!=summary.uberblock_txg||
+       summary.root_offset<base||summary.root_offset>base+PLAN-3u*BLK)
+        return IFS_FS_UNSUPPORTED;
+    uint8_t dva[48];
+    rc=rd(v,summary.uberblock_magic_offset+40,dva,sizeof(dva));if(rc)return rc;
+    for(unsigned i=0;i<3;i++)
+        if(get64(dva+i*16)!=BLK/512||
+           get64(dva+i*16+8)!=(summary.root_offset+i*BLK)/512)
+            return IFS_FS_UNSUPPORTED;
     s->txg=summary.uberblock_txg;s->asize=summary.top_vdev_asize;
     s->pool=summary.pool_guid;s->leaf=summary.leaf_guid;s->end=usable(s->asize);
     uint8_t header[160],dn[512];
@@ -141,6 +158,8 @@ static int decode(const Volume *v,State *s)
     if(!rc)rc=metadata(v,&summary,obj+64,10,0,MOS_TABLE,&table);
     if(!rc)rc=metadata(v,&summary,table+512+64,21,0,BLK,&master);
     if(!rc)rc=metadata(v,&summary,table+1536+64,20,0,BLK,&dir);
+    if(!rc&&(get64(master)!=UINT64_C(0x8000000000000003)||
+             get64(dir)!=UINT64_C(0x8000000000000003)))rc=IFS_FS_UNSUPPORTED;
     if(!rc)s->fsid=get64(master+8);
     for(unsigned offset=64;!rc&&offset<BLK;offset+=64){
         const uint8_t *item=dir+offset;if(!item[14])continue;
@@ -149,6 +168,7 @@ static int decode(const Volume *v,State *s)
         File *f=s->file+(ino-4);
         const uint8_t *d=table+ino*512,*z=d+192;
         unsigned l=0;while(l<50&&item[14+l])l++;
+        if(d[0]==20||d[3]>1){rc=IFS_FS_UNSUPPORTED;break;}
         if(f->len||!legal((const char *)item+14,l)||d[0]!=19||d[3]!=1||
            get64(z+80)>(uint64_t)(s->end-FIRST)*B){rc=IFS_FS_CORRUPT;break;}
         f->len=l;memcpy(f->name,item+14,l);f->size=(unsigned)get64(z+80);
