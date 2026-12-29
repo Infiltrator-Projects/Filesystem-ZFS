@@ -128,8 +128,49 @@ jobs:
           name: ZFS-Common-V2-pool-probe
           path: dist/*
           if-no-files-found: error
-  publish:
+  freebsd-read:
     needs: qualify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tests
+      - uses: actions/checkout@v4
+        with:
+          repository: Infiltrator-Projects/Boot
+          ref: 9f74b8d41046a1351d26d328f0eeef68cd647692
+          path: exchange-boot
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Infiltrator-Projects/Libraries
+          ref: 75a99474380a886ca7e8e29205d7e46ebd9f01d0
+          path: exchange-headers
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ZFS-Common-V2-pool-probe
+          path: ${{ runner.temp }}/package
+      - name: Prepare the candidate and two disposable pools
+        run: |
+          set -euo pipefail
+          dpkg-deb -x "$RUNNER_TEMP"/package/*.deb "$RUNNER_TEMP/exchange-pkg"
+          bash tests/freebsd-read.sh prepare
+      - name: FreeBSD 14 imports, updates, scrubs and exports both pools
+        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b
+        with:
+          release: '14'
+          copyback: true
+          run: |
+            set -eu
+            sh exchange-boot/tests/native/zfs.sh provider write
+            sh exchange-boot/tests/native/zfs.sh native write
+      - name: Verify exported files in the BOOT loader on 512 and 4096 byte sectors
+        run: bash tests/freebsd-read.sh verify
+  publish:
+    needs: [qualify, freebsd-read]
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Linux, X64, linux-native]
     permissions:
@@ -179,4 +220,4 @@ jobs:
           sha256sum dist/*.deb dist/*.run
           gh release create "$tag" dist/*.deb dist/*.run \
             --target "$GITHUB_SHA" --title "ZFS Common V2 pool probe $version" \
-            --notes "Native legacy single-leaf ZPL file operations, indirect trees, per-metaslab allocation, relocation and recovery of partial uberblock publication. Includes independent OpenZFS zdb extraction and block checks. See README for limits. No BOOT qualification."
+            --notes "Single-leaf ZPL operations and offline reads of FreeBSD-written pools through the BOOT loader. Includes OpenZFS scrubs, zdb extraction and block checks. Foreign pool updates and physical boot remain unqualified."
