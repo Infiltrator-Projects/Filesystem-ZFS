@@ -2,6 +2,7 @@
  * ZFS.so exports the Common V2 filesystem ABI exclusively. Its source-owned
  * native transaction path and the label probe share one freestanding engine.
  */
+#include <infiltratr/filesystem_partition_provider_v2.h>
 #include <infiltratr/filesystem_module_v2.h>
 #include "zfs_native.h"
 
@@ -41,9 +42,10 @@ static const IfsFsGroupHeaderV2 *zfs_query_v2(
 #endif
     return NULL;
 }
-static const IfsFsModuleApiV2 zfs_api_v2 = {
+static const IfsPartitionModuleV2 zfs_api_v2 = {
+    {
     .abi_version = IFS_FS_COMMON_ABI_V2,
-    .structure_bytes = sizeof(IfsFsModuleApiV2),
+    .structure_bytes = sizeof(IfsPartitionModuleV2),
     .format_id = "zfs",
 #ifdef IFS_ZFS_FIRMWARE
     .runtime_profiles = IFS_FS_PROFILE_FREESTANDING | IFS_FS_PROFILE_FIRMWARE,
@@ -57,9 +59,11 @@ static const IfsFsModuleApiV2 zfs_api_v2 = {
 #endif
     ,
     .query_group = zfs_query_v2
+},
+    IFS_PARTITION_PROVIDER_V2
 };
 __attribute__((visibility("default")))
 const IfsFsModuleApiV2 *infiltrator_filesystem_api_v2(void)
 {
-    return &zfs_api_v2;
+    return &zfs_api_v2.base;
 }
