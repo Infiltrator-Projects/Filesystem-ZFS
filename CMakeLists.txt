@@ -118,6 +118,6 @@ add_custom_command(
  COMMENT "Stage the offline engineering handbook"
  VERBATIM)
 add_custom_target(zfs-manual ALL DEPENDS "${ZFS_GENERATED_PDF}")
-install(TARGETS zfs-driver LIBRARY DESTINATION /System/Filesystems)
+install(TARGETS zfs-driver LIBRARY DESTINATION /System/Libraries/Filesystems)
 install(FILES "${ZFS_GENERATED_PDF}"
-        DESTINATION /System/Resources/Documentation)
+        DESTINATION /System/Resources/Manuals/Filesystems RENAME "ZFS.pdf")

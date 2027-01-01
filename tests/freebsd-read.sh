@@ -4,7 +4,7 @@
 # the package, trusted reader and reference bytes outside the guest tree.
 set -euo pipefail
 out=$RUNNER_TEMP/zfs-check
-module=$RUNNER_TEMP/exchange-pkg/System/Filesystems/ZFS.so
+module=$RUNNER_TEMP/exchange-pkg/System/Libraries/Filesystems/ZFS.so
 case "$1" in
 prepare)
     mkdir -p "$out/zfs" "$out/ref"

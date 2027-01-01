@@ -50,7 +50,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/installed"
           dpkg-deb -x dist/*.deb "$RUNNER_TEMP/installed"
           test "$(find "$RUNNER_TEMP/installed" -type f | wc -l)" = 2
-          bash tests/check_v2_exports.sh "$RUNNER_TEMP/installed/System/Filesystems/ZFS.so"
+          bash tests/check_v2_exports.sh "$RUNNER_TEMP/installed/System/Libraries/Filesystems/ZFS.so"
       - name: Qualify native source RUN and V2-only library
         run: |
           set -euo pipefail
@@ -62,7 +62,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/native-root"
           dpkg-deb -x "$deb" "$RUNNER_TEMP/native-root"
           test "$(find "$RUNNER_TEMP/native-root" -type f | wc -l)" = 2
-          bash tests/check_v2_exports.sh "$RUNNER_TEMP/native-root/System/Filesystems/ZFS.so"
+          bash tests/check_v2_exports.sh "$RUNNER_TEMP/native-root/System/Libraries/Filesystems/ZFS.so"
       - name: Probe valid, damaged and relocated OpenZFS labels through both packaged modules
         run: |
           set -euo pipefail
@@ -71,11 +71,11 @@ jobs:
           dpkg-deb -x dist/*.deb "$RUNNER_TEMP/zfs-portable"
           export ZFS_MOS_TEST="$(realpath build/qualification/zfs-mos-test)"
           bash tests/openzfs-labels.sh build/qualification/zfs-v2-media \
-            "$RUNNER_TEMP/zfs-portable/System/Filesystems/ZFS.so" \
-            "$RUNNER_TEMP/native-root/System/Filesystems/ZFS.so"
+            "$RUNNER_TEMP/zfs-portable/System/Libraries/Filesystems/ZFS.so" \
+            "$RUNNER_TEMP/native-root/System/Libraries/Filesystems/ZFS.so"
           for root in "$RUNNER_TEMP/zfs-portable" "$RUNNER_TEMP/native-root"; do
-            sh tests/offline.sh build/qualification/zfs-offline "$root/System/Filesystems/ZFS.so"
-            sh tests/format-media.sh build/qualification/zfs-format-test "$root/System/Filesystems/ZFS.so" "$(command -v zdb)"
+            sh tests/offline.sh build/qualification/zfs-offline "$root/System/Libraries/Filesystems/ZFS.so"
+            sh tests/format-media.sh build/qualification/zfs-format-test "$root/System/Libraries/Filesystems/ZFS.so" "$(command -v zdb)"
           done
       - uses: actions/checkout@v4
         with:
@@ -88,10 +88,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s "$RUNNER_TEMP/zfs-portable/System/Filesystems/ZFS.so"
+          test -s "$RUNNER_TEMP/zfs-portable/System/Libraries/Filesystems/ZFS.so"
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
-          export IFS_TEST_MODULE_PARENT="$RUNNER_TEMP/zfs-portable/System"
+          export IFS_TEST_MODULE_PARENT="$RUNNER_TEMP/zfs-portable/System/Libraries"
           module="$IFS_TEST_MODULE_PARENT/Filesystems/ZFS.so"
           test -s "$module"
           bash tests/check-single-driver.sh "$module"
@@ -210,9 +210,9 @@ jobs:
           mkdir -p build/release-check
           dpkg-deb -x dist/*.deb build/release-check
           test "$(find build/release-check -type f | wc -l)" = 2
-          test -s build/release-check/System/Filesystems/ZFS.so
-          test -s build/release-check/System/Resources/Documentation/Filesystem-ZFS.pdf
-          bash tests/check_v2_exports.sh build/release-check/System/Filesystems/ZFS.so
+          test -s build/release-check/System/Libraries/Filesystems/ZFS.so
+          test -s build/release-check/System/Resources/Manuals/Filesystems/ZFS.pdf
+          bash tests/check_v2_exports.sh build/release-check/System/Libraries/Filesystems/ZFS.so
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Immutable $tag already exists; no replacement."
             exit 0
