@@ -35,7 +35,7 @@ static const IfsFsGroupHeaderV2 *zfs_query_v2(
     if(minimum>IFS_FS_GROUP_ABI_V2 || maximum<IFS_FS_GROUP_ABI_V2)return NULL;
     if(id==IFS_FS_GROUP_ALLOCATION)return &allocation_ops.header;
     if(id==IFS_FS_GROUP_DEFRAG)return &defrag_ops.header;
-    if(id==IFS_FS_GROUP_CORE)return &zfs_core_v2.header;
+    if(id==IFS_FS_GROUP_CORE)return &zfs_core_v2.base.header;
 #ifndef IFS_ZFS_FIRMWARE
     if (id == IFS_FS_GROUP_FORMAT_PROFILE) return &format_profile_group.header;
     if(id==IFS_FS_GROUP_VOLUME)return &zfs_volume_v2.header;

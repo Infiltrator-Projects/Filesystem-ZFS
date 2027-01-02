@@ -396,11 +396,37 @@ static int zfs_v2_probe(const IfsFsHostRuntimeV2 *host, uint32_t *variant)
     return result;
 }
 
-const IfsFsCoreOpsV2 zfs_core_v2={
-    .header={2,sizeof(zfs_core_v2),IFS_FS_GROUP_CORE,0,IFS_FS_CORE_ALL},
-    .probe=zfs_v2_probe,.mount=mount_volume,.unmount=unmount_volume,
-    .stat=mounted_stat,.directory_entry=mounted_directory_entry,.read=mounted_read,
-    .create=create_file,.write=write_file,.truncate=truncate_file,.remove=remove_file,.rename=rename_file};
+/* Search the four aligned uberblock rings. A block pointer, pool import or
+ * transaction selection is unnecessary for identity. */
+static int identify_format_v2(const IfsFsHostRuntimeV2 *h)
+{
+    if (!ifs_fs_host_v2_valid(h)) return IFS_FS_INVALID;
+    const uint64_t length = h->volume_bytes & ~UINT64_C(262143);
+    if (length < 1048576u) return IFS_FS_NOT_FOUND;
+    uint8_t b[4096];
+    for (unsigned i = 0; i < 4u; ++i) {
+        const uint64_t base = (i < 2u ? 0u : length-1048576u) + i*262144u + 131072u;
+        for (unsigned at = 0; at < 131072u; at += sizeof b) {
+            int rc = ifs_id_read(h, base+at, b, sizeof b);
+            if (rc) return rc;
+            for (unsigned j = 0; j < sizeof b; j += 1024u)
+                if ((ifs_id_le32(b+j) == 0x00bab10cu && !ifs_id_le32(b+j+4)) ||
+                    (!ifs_id_be32(b+j) && ifs_id_be32(b+j+4) == 0x00bab10cu))
+                    return IFS_FS_OK;
+        }
+    }
+    return IFS_FS_NOT_FOUND;
+}
+
+const IfsFsIdentityCoreV2 zfs_core_v2={
+    {
+        .header={2,sizeof(zfs_core_v2),IFS_FS_GROUP_CORE,0,IFS_FS_CORE_ALL},
+        .probe=zfs_v2_probe,.mount=mount_volume,.unmount=unmount_volume,
+        .stat=mounted_stat,.directory_entry=mounted_directory_entry,.read=mounted_read,
+        .create=create_file,.write=write_file,.truncate=truncate_file,.remove=remove_file,.rename=rename_file
+    },
+    IFS_FS_IDENTITY_TAG_V2, identify_format_v2
+};
 const IfsFsVolumeOpsV2 zfs_volume_v2={
     .header={2,sizeof(zfs_volume_v2),IFS_FS_GROUP_VOLUME,0,IFS_FS_VOLUME_QUERY|IFS_FS_VOLUME_FORMAT|
         IFS_FS_VOLUME_CHECK|IFS_FS_VOLUME_REPAIR|IFS_FS_VOLUME_SYNC},

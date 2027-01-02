@@ -110,7 +110,8 @@ const char *zfs_byte_order_name(const LdZfsSummary *summary);
 
 int zfs_read_metadata_v2(const IfsFsHostRuntimeV2 *,const LdZfsSummary *,const uint8_t *,
                          LdZfsByteOrder,unsigned,unsigned,uint8_t **,uint32_t *,LdZfsByteOrder *);
-extern const IfsFsCoreOpsV2 zfs_core_v2;
+#include "filesystem_identity_v2.h"
+extern const IfsFsIdentityCoreV2 zfs_core_v2;
 extern const IfsFsVolumeOpsV2 zfs_volume_v2;
 extern const IfsFsDefragOpsV2 defrag_ops;
 extern const IfsFsAllocationOpsV2 allocation_ops;
